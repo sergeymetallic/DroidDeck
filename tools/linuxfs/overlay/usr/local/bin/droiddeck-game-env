@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import platform
-import posixpath
 import re
 import runpy
 import signal
@@ -416,7 +415,10 @@ def dot_local_dll_dir(exe):
                 return None
     except OSError:
         return None
-    return "Z:" + posixpath.normpath(local_dir).replace("/", "\\")
+    resolved = os.path.realpath(local_dir)
+    if not resolved or not resolved.startswith("/") or "\0" in resolved or ";" in resolved:
+        return None
+    return "Z:" + resolved.replace("/", "\\")
 
 
 def merge_winepath(existing, addition):
@@ -939,6 +941,8 @@ def apply_config(env, config, app_id, fixes=None):
                 combined = merge_winepath(own, value)
                 if len(combined) > 8192:
                     print("droiddeck-game-env: WINEPATH too long to add DroidDeck's paths; using the shared value only", file=sys.stderr)
+                    if name not in entries:
+                        continue
                     combined = own
                 value = combined
         entries[name] = value

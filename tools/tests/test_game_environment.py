@@ -4823,6 +4823,23 @@ class DotLocalDllRedirectionTest(unittest.TestCase):
         env, _, _ = MODULE["engine_fixes"](str(launcher), [], "312840")
         self.assertEqual("Z:" + str(local_dir).replace("/", "\\"), env.get("WINEPATH"))
 
+    def test_resolves_symlinks_before_converting_dot_local_dir(self):
+        library = self.root / "library"
+        sub = library / "sub"
+        sub.mkdir(parents=True)
+        local_dir = library / "Game.exe.local"
+        local_dir.mkdir()
+        (local_dir / "helper.dll").write_bytes(b"MZ")
+        games = self.root / "games"
+        games.mkdir()
+        link = games / "link"
+        link.symlink_to(sub)
+        exe = str(games / "link" / ".." / "Game.exe")
+
+        env, _, _ = MODULE["engine_fixes"](exe, [], "312840")
+        expected = "Z:" + os.path.realpath(str(local_dir)).replace("/", "\\")
+        self.assertEqual(expected, env.get("WINEPATH"))
+
     def test_apply_config_merges_and_deduplicates_winepath_and_respects_unset(self):
         fix_path = r"Z:\root\Kelvin\Fahrenheit.exe.local"
         config = {"version": 1, "shared": {"WINEPATH": r"C:\shared"}, "games": {"312840": {"WINEPATH": r"S:\custom"}}}
@@ -4879,6 +4896,22 @@ class DotLocalDllRedirectionTest(unittest.TestCase):
             {"WINEPATH": fix_path},
         )
         self.assertEqual(shared, got_inherited["WINEPATH"])
+
+        oversized_inherited = "C:\\" + ("b" * 9000)
+        got_oversized = MODULE["apply_config"](
+            {"WINEPATH": oversized_inherited},
+            {"version": 1, "shared": {}, "games": {}},
+            "312840",
+            {"WINEPATH": fix_path},
+        )
+        self.assertEqual(oversized_inherited, got_oversized["WINEPATH"])
+        with self.assertRaises(ValueError):
+            MODULE["apply_config"](
+                {},
+                {"version": 1, "shared": {"WINEPATH": oversized_inherited}, "games": {}},
+                "312840",
+                {"WINEPATH": fix_path},
+            )
 
 
 if __name__ == "__main__":
